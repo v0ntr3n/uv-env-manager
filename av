@@ -125,6 +125,7 @@ open_activated_shell() {
         rcfile="$(mktemp)"
 
         {
+            # shellcheck disable=SC2016
             printf '[[ -f "$HOME/.bashrc" ]] && source "$HOME/.bashrc"\n'
             printf 'source %q\n' "$activate"
             printf 'rm -f -- %q\n' "$rcfile"
@@ -139,16 +140,19 @@ open_activated_shell() {
 
         {
             printf 'ZDOTDIR=%q\n' "$orig_zdotdir"
+            # shellcheck disable=SC2016
             printf '[[ -f "$ZDOTDIR/.zshenv" ]] && source "$ZDOTDIR/.zshenv"\n'
         } > "$zdotdir/.zshenv"
 
         {
             printf 'ZDOTDIR=%q\n' "$orig_zdotdir"
+            # shellcheck disable=SC2016
             printf '[[ -f "$ZDOTDIR/.zprofile" ]] && source "$ZDOTDIR/.zprofile"\n'
         } > "$zdotdir/.zprofile"
 
         {
             printf 'ZDOTDIR=%q\n' "$orig_zdotdir"
+            # shellcheck disable=SC2016
             printf '[[ -f "$ZDOTDIR/.zshrc" ]] && source "$ZDOTDIR/.zshrc"\n'
             printf 'source %q\n' "$activate"
             printf 'rm -rf -- %q\n' "$zdotdir"
