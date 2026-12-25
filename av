@@ -99,6 +99,13 @@ show_envs() {
     printf '\n'
 }
 
+validate_env_name() {
+    local name="$1"
+    if [[ ! "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || [[ "$name" == "." || "$name" == ".." ]]; then
+        die "Invalid environment name '$name'. Use only letters, numbers, dots, underscores, and hyphens."
+    fi
+}
+
 open_activated_shell() {
     local env_dir="$1"
     local activate
@@ -117,19 +124,41 @@ open_activated_shell() {
         local rcfile
         rcfile="$(mktemp)"
 
-        cat > "$rcfile" <<EOF
-[[ -f "\$HOME/.bashrc" ]] && source "\$HOME/.bashrc"
-source "$activate"
-rm -f "$rcfile"
-EOF
+        {
+            printf '[[ -f "$HOME/.bashrc" ]] && source "$HOME/.bashrc"\n'
+            printf 'source %q\n' "$activate"
+            printf 'rm -f -- %q\n' "$rcfile"
+        } > "$rcfile"
 
         exec bash --rcfile "$rcfile" -i
 
     elif [[ "$shell_name" == "zsh" ]]; then
-        exec zsh -i -c "source '$activate'; zsh -i"
+        local zdotdir orig_zdotdir
+        zdotdir="$(mktemp -d)"
+        orig_zdotdir="${ZDOTDIR:-$HOME}"
+
+        {
+            printf 'ZDOTDIR=%q\n' "$orig_zdotdir"
+            printf '[[ -f "$ZDOTDIR/.zshenv" ]] && source "$ZDOTDIR/.zshenv"\n'
+        } > "$zdotdir/.zshenv"
+
+        {
+            printf 'ZDOTDIR=%q\n' "$orig_zdotdir"
+            printf '[[ -f "$ZDOTDIR/.zprofile" ]] && source "$ZDOTDIR/.zprofile"\n'
+        } > "$zdotdir/.zprofile"
+
+        {
+            printf 'ZDOTDIR=%q\n' "$orig_zdotdir"
+            printf '[[ -f "$ZDOTDIR/.zshrc" ]] && source "$ZDOTDIR/.zshrc"\n'
+            printf 'source %q\n' "$activate"
+            printf 'rm -rf -- %q\n' "$zdotdir"
+        } > "$zdotdir/.zshrc"
+
+        ZDOTDIR="$zdotdir" exec zsh -i
 
     else
         # Fallback
+        # shellcheck source=/dev/null
         source "$activate"
         exec "${SHELL:-/bin/bash}" -i
     fi
@@ -146,8 +175,8 @@ create_env() {
     read -r -p "  Name: " env_name
     [[ -n "${env_name//[[:space:]]/}" ]] || return 0
 
-    if [[ ! "$env_name" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-        say "  [!] Use only letters, numbers, underscores, hyphens." "$c_red"
+    if [[ ! "$env_name" =~ ^[a-zA-Z0-9._-]+$ ]] || [[ "$env_name" == "." || "$env_name" == ".." ]]; then
+        say "  [!] Use only letters, numbers, dots, underscores, hyphens." "$c_red"
         return 1
     fi
 
@@ -229,6 +258,7 @@ cmd_list() {
 cmd_path() {
     local name="${1:-}"
     [[ -n "$name" ]] || die "Usage: av path NAME"
+    validate_env_name "$name"
     local p="$ENV_ROOT/$name"
     [[ -d "$p" ]] || die "Environment '$name' does not exist."
     printf '%s\n' "$p"
@@ -237,6 +267,7 @@ cmd_path() {
 cmd_shell() {
     local name="${1:-}"
     [[ -n "$name" ]] || die "Usage: av shell NAME"
+    validate_env_name "$name"
     local p="$ENV_ROOT/$name"
     [[ -d "$p" ]] || die "Environment '$name' does not exist."
     open_activated_shell "$p"
@@ -245,7 +276,7 @@ cmd_shell() {
 cmd_remove() {
     local name="${1:-}"
     [[ -n "$name" ]] || die "Usage: av remove NAME"
-    [[ "$name" =~ ^[a-zA-Z0-9_-]+$ ]] || die "Invalid environment name."
+    validate_env_name "$name"
     local p="$ENV_ROOT/$name"
     [[ -d "$p" ]] || die "Environment '$name' does not exist."
 
@@ -283,9 +314,7 @@ case "${1:-}" in
     create)
         if [[ -n "${2:-}" ]]; then
             mkdir -p "$ENV_ROOT"
-            if [[ ! "$2" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-                die "Use only letters, numbers, underscores, hyphens."
-            fi
+            validate_env_name "$2"
             [[ ! -e "$ENV_ROOT/$2" ]] || die "'$2' already exists."
             uv venv "$ENV_ROOT/$2"
             say "[OK] Created: $2" "$c_green"

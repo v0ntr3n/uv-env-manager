@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shell-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax check
+        run: bash -n av install_av.sh
+
+      - name: ShellCheck
+        run: shellcheck av install_av.sh
+
+      - name: Smoke tests
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+
+          # Stub uv so CLI commands can be tested without installing uv
+          mkdir -p "$tmp/bin" "$tmp/envs"
+          printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/bin/uv"
+          chmod +x "$tmp/bin/uv"
+
+          export PATH="$tmp/bin:$PATH"
+          export AV_ENV_ROOT="$tmp/envs"
+
+          # Basic commands
+          bash av help >/dev/null
+          bash av list >/dev/null
+
+          # Reject invalid / traversal env names
+          for bad in ".." "." "../escape" "foo/bar" "bad name" "a;id"; do
+            for sub in path shell remove create; do
+              if bash av "$sub" "$bad" >/dev/null 2>&1; then
+                echo "ERROR: expected 'av $sub $bad' to fail"
+                exit 1
+              fi
+            done
+          done
+
+          # Valid name with dot, underscore, hyphen
+          mkdir -p "$AV_ENV_ROOT/py3.12_test-1/bin"
+          touch "$AV_ENV_ROOT/py3.12_test-1/bin/activate"
+          got="$(bash av path py3.12_test-1)"
+          test "$got" = "$AV_ENV_ROOT/py3.12_test-1"
+
+          echo "All smoke tests passed."
